@@ -261,7 +261,8 @@ spec:
       secret:
         secretName: vault-platform-admin-ca
         optional: true
-  vaultConfigurerVolumeMounts:
+  # mounted into the bank-vaults configurer sidecar (reads the CA for the cert auth role)
+  bankVaultsVolumeMounts:
     - name: platform-admin-ca
       mountPath: /vault/platform-admin-ca
       readOnly: true
