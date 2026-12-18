@@ -196,38 +196,14 @@ spec:
       # appended by the remote Kustomize component from iam-keycloak-gitops (see kustomization.yaml).
       # kubernetes_host / CA of each mount are set by the XK3sCluster Composition (provider-vault).
 
-      # Humans: Keycloak OIDC. Group "platform-admins" maps to platform-admin-policy via group alias.
+      # Humans: Keycloak OIDC. The mount is enabled here so group aliases can bind to it; discovery
+      # config + roles live in components/oidc and are enabled once Keycloak is Healthy
+      # (Vault validates the discovery URL on write, which would block the bootstrap).
       - type: oidc
         path: oidc
-        config:
-          oidc_discovery_url: https://keycloak.hub.fkdevops.site/realms/platform
-          oidc_client_id: vault
-          # Client secret is stored in Vault itself (secret/data/platform/oidc/vault) and injected
-          # into the bank-vaults configurer via vault-env – see platform/vault/README.
-          oidc_client_secret: ${env `VAULT_OIDC_CLIENT_SECRET`}
-          default_role: default
-        roles:
-          - name: default
-            role_type: oidc
-            user_claim: preferred_username
-            groups_claim: groups
-            oidc_scopes: [openid, profile, email, groups]
-            allowed_redirect_uris:
-              - https://vault.hub.fkdevops.site/ui/vault/auth/oidc/oidc/callback
-              - https://vault.hub.fkdevops.site/oidc/callback
-              - http://localhost:8250/oidc/callback
-            token_ttl: 8h
-            policies: [default]
+        description: Keycloak SSO (realm platform)
 
-      # Platform admin CLI client certificates (break-glass / automation without Keycloak).
-      - type: cert
-        path: cert
-        roles:
-          - name: platform-admin
-            certificate: ${file `/vault/platform-admin-ca/ca.crt`}
-            allowed_common_names: ["*.platform-admins.fkdevops.site"]
-            token_policies: [platform-admin-policy]
-            token_ttl: 4h
+      # Platform admin CLI client certificates (break-glass): components/cert-auth
 
     groups:
       - name: platform-admins
@@ -247,8 +223,8 @@ spec:
         options:
           file_path: stdout
 
-  # Secrets the bank-vaults configurer needs: OIDC client secret + platform-admin CA.
-  # Both are created by platform-admins (see README) – never stored in Git.
+  # Env for the bank-vaults configurer (templated into externalConfig via ${env ...}).
+  # Secrets are created by platform-admins (see README) – never stored in Git.
   envsConfig:
     - name: VAULT_OIDC_CLIENT_SECRET
       valueFrom:
@@ -256,16 +232,12 @@ spec:
           name: vault-oidc-client
           key: client-secret
           optional: true
-  volumes:
-    - name: platform-admin-ca
-      secret:
-        secretName: vault-platform-admin-ca
-        optional: true
-  # mounted into the bank-vaults configurer sidecar (reads the CA for the cert auth role)
-  bankVaultsVolumeMounts:
-    - name: platform-admin-ca
-      mountPath: /vault/platform-admin-ca
-      readOnly: true
+    - name: PLATFORM_ADMIN_CA_CRT
+      valueFrom:
+        secretKeyRef:
+          name: vault-platform-admin-ca
+          key: ca.crt
+          optional: true
 
   serviceMonitorEnabled: true
   resources:

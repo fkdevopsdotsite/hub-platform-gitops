@@ -9,3 +9,6 @@ resources:
 # are appended from iam-keycloak-gitops so that this Application stays the single owner of the Vault CR.
 components:
   - https://github.com/fkdevopsdotsite/iam-keycloak-gitops//vault-component?ref=main
+  # Enable after Keycloak is Healthy and the secrets from README exist (one commit each):
+  # - ./components/oidc
+  # - ./components/cert-auth

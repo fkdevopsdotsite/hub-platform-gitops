@@ -1,0 +1,11 @@
+# Break-glass client-certificate login for platform admins.
+# Prerequisite: Secret vault/vault-platform-admin-ca with key ca.crt (see ../../README.md).
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - path: patch.yaml
+    target:
+      group: vault.banzaicloud.com
+      version: v1alpha1
+      kind: Vault
+      name: vault

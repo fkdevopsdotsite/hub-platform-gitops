@@ -43,17 +43,23 @@ kubectl -n vault create secret generic vault-oidc-client \
   --from-literal=client-secret='…'
 ```
 
-## 3. Platform-admin client certificates (break-glass)
+## 3. Enable OIDC login (after Keycloak is Healthy)
+
+Uncomment `./components/oidc` in `kustomization.yaml` and push. bank-vaults then configures the
+discovery URL and role; log in with `vault login -method=oidc`.
+
+## 4. Platform-admin client certificates (break-glass, optional)
 
 ```bash
 step certificate create "platform-admins CA" ca.crt ca.key --profile root-ca --no-password --insecure
 kubectl -n vault create secret generic vault-platform-admin-ca --from-file=ca.crt
+# then uncomment ./components/cert-auth in kustomization.yaml and push
 step certificate create fero.platform-admins.fkdevops.site fero.crt fero.key \
   --profile leaf --ca ca.crt --ca-key ca.key --not-after 8760h --no-password --insecure
 vault login -method=cert -client-cert=fero.crt -client-key=fero.key name=platform-admin
 ```
 
-## 4. Retire the root token
+## 5. Retire the root token
 
 ```bash
 vault token revoke "$VAULT_TOKEN"

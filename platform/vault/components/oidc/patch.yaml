@@ -1,0 +1,25 @@
+# auth[1] is the oidc mount defined in vault.yaml – the test op guards the index.
+- op: test
+  path: /spec/externalConfig/auth/1/path
+  value: oidc
+- op: add
+  path: /spec/externalConfig/auth/1/config
+  value:
+    oidc_discovery_url: https://keycloak.hub.fkdevops.site/realms/platform
+    oidc_client_id: vault
+    oidc_client_secret: ${env `VAULT_OIDC_CLIENT_SECRET`}
+    default_role: default
+- op: add
+  path: /spec/externalConfig/auth/1/roles
+  value:
+    - name: default
+      role_type: oidc
+      user_claim: preferred_username
+      groups_claim: groups
+      oidc_scopes: [openid, profile, email, groups]
+      allowed_redirect_uris:
+        - https://vault.hub.fkdevops.site/ui/vault/auth/oidc/oidc/callback
+        - https://vault.hub.fkdevops.site/oidc/callback
+        - http://localhost:8250/oidc/callback
+      token_ttl: 8h
+      policies: [default]

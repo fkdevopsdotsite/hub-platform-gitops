@@ -1,0 +1,11 @@
+- op: add
+  path: /spec/externalConfig/auth/-
+  value:
+    type: cert
+    path: cert
+    roles:
+      - name: platform-admin
+        certificate: ${env `PLATFORM_ADMIN_CA_CRT`}
+        allowed_common_names: ["*.platform-admins.fkdevops.site"]
+        token_policies: [platform-admin-policy]
+        token_ttl: 4h

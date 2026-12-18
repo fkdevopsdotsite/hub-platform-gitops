@@ -1,0 +1,11 @@
+# Enables Keycloak OIDC login. Prerequisites: Keycloak Application Healthy, realm "platform" imported,
+# Secret vault/vault-oidc-client (client-secret) created. Enable in ../../kustomization.yaml.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - path: patch.yaml
+    target:
+      group: vault.banzaicloud.com
+      version: v1alpha1
+      kind: Vault
+      name: vault
