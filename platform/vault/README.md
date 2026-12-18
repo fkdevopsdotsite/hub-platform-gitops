@@ -17,7 +17,7 @@ vault status
 ```bash
 # MikroTik RouterOS user for external-dns (group: read,write,api,rest-api)
 vault kv put secret/platform/mikrotik \
-  baseurl=https://router.fkdevops.site username=external-dns password='…'
+  baseurl=https://192.168.1.254 username=external-dns password='…'   # MikroTik CRS326 (LAN DNS)
 
 # KVM host access for Crossplane-provisioned Spoke clusters (provider-terraform + dmacvicar/libvirt)
 vault kv put secret/platform/libvirt \

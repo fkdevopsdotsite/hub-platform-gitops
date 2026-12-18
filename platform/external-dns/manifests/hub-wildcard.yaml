@@ -1,5 +1,4 @@
-# Hub platform UIs and Hub-hosted apps. Traefik LoadBalancer IP of the Hub VM.
-# TODO(platform-admins): replace with the Hub VM address (terraform output hub_ip).
+# Hub platform UIs and Hub-hosted apps -> Traefik on the Hub VM (static IP, infra-terraform static_ip).
 apiVersion: externaldns.k8s.io/v1alpha1
 kind: DNSEndpoint
 metadata:
@@ -10,8 +9,8 @@ spec:
     - dnsName: "*.hub.fkdevops.site"
       recordType: A
       recordTTL: 300
-      targets: ["192.168.122.10"]
+      targets: ["192.168.1.40"]
     - dnsName: "*.apps.hub.fkdevops.site"
       recordType: A
       recordTTL: 300
-      targets: ["192.168.122.10"]
+      targets: ["192.168.1.40"]

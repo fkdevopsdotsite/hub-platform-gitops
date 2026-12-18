@@ -70,7 +70,6 @@ done
 ## Known gaps / TODO before first `terraform apply`
 
 - `infra-terraform/modules/k3s-spoke` (Terraform module used by `XK3sCluster`) does not exist yet.
-- `hub-wildcard.yaml` target IP must be set to the Hub VM address.
 - Backstage image `ghcr.io/fkdevopsdotsite/backstage` is built from `backstage-software-templates`.
 - Verify CRD field names of `provider-vault` / `provider-terraform` against the installed versions
   (`kubectl explain`) – both are pinned but their schemas were written from documentation.
