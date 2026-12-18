@@ -1,0 +1,42 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: backstage
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  sources:
+    - repoURL: ghcr.io/backstage/charts
+      chart: backstage
+      targetRevision: 2.13.0
+      helm:
+        releaseName: backstage
+        valueFiles:
+          - $values/platform/backstage/values.yaml
+    - repoURL: https://github.com/fkdevopsdotsite/hub-platform-gitops.git
+      targetRevision: main
+      ref: values
+    - repoURL: https://github.com/fkdevopsdotsite/hub-platform-gitops.git
+      targetRevision: main
+      path: platform/backstage/manifests
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: backstage
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

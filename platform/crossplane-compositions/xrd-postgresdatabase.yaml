@@ -1,0 +1,56 @@
+# Self-service PostgreSQL (CloudNativePG). Claimed from deploy/<env>/vela-app.yaml via the
+# KubeVela ComponentDefinition "postgres-database" or directly from the Backstage template.
+apiVersion: apiextensions.crossplane.io/v2
+kind: CompositeResourceDefinition
+metadata:
+  name: xpostgresdatabases.platform.fkdevops.site
+spec:
+  group: platform.fkdevops.site
+  names:
+    kind: XPostgresDatabase
+    plural: xpostgresdatabases
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      referenceable: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              required: [app, env]
+              properties:
+                app:
+                  type: string
+                  description: Application name (repo DEV_<app>); drives Vault path secret/data/apps/<app>/<env>/postgres
+                env:
+                  type: string
+                  enum: [dev, test, prod]
+                cluster:
+                  type: string
+                  description: Target cluster (hub or XK3sCluster name). Defaults to env.
+                size:
+                  type: string
+                  enum: [small, medium, large]
+                  default: small
+                version:
+                  type: string
+                  enum: ["15", "16", "17"]
+                  default: "17"
+                extensions:
+                  type: array
+                  items: { type: string }
+                  default: []
+                instances:
+                  type: integer
+                  minimum: 1
+                  maximum: 3
+                  description: Overrides the env default (dev/test=1, prod=2)
+            status:
+              type: object
+              properties:
+                host: { type: string }
+                vaultPath: { type: string }
+                ready: { type: boolean }

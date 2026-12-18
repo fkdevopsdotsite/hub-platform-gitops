@@ -1,0 +1,69 @@
+# Bootstrap realm only: groups + OIDC clients WITHOUT secrets. Full realm state (users, group
+# membership, client secrets sourced from Vault, mappers) is reconciled by keycloak-config-cli in
+# iam-keycloak-gitops (sync wave 1). This import is idempotent and skipped if the realm exists.
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakRealmImport
+metadata:
+  name: platform
+spec:
+  keycloakCRName: keycloak
+  realm:
+    realm: platform
+    enabled: true
+    displayName: fkdevops.site Platform
+    sslRequired: external
+    groups:
+      - name: platform-admins
+      - name: dev-team-alpha
+      - name: dev-team-beta
+    clientScopes:
+      - name: groups
+        protocol: openid-connect
+        protocolMappers:
+          - name: groups
+            protocol: openid-connect
+            protocolMapper: oidc-group-membership-mapper
+            config:
+              claim.name: groups
+              full.path: "false"
+              id.token.claim: "true"
+              access.token.claim: "true"
+              userinfo.token.claim: "true"
+    clients:
+      - clientId: vault
+        protocol: openid-connect
+        publicClient: false
+        standardFlowEnabled: true
+        redirectUris:
+          - https://vault.hub.fkdevops.site/ui/vault/auth/oidc/oidc/callback
+          - https://vault.hub.fkdevops.site/oidc/callback
+          - http://localhost:8250/oidc/callback
+        defaultClientScopes: [openid, profile, email, groups]
+      - clientId: argocd
+        protocol: openid-connect
+        publicClient: false
+        standardFlowEnabled: true
+        redirectUris: [https://argocd.hub.fkdevops.site/auth/callback]
+        defaultClientScopes: [openid, profile, email, groups]
+      - clientId: kargo
+        protocol: openid-connect
+        publicClient: true
+        standardFlowEnabled: true
+        attributes:
+          pkce.code.challenge.method: S256
+        redirectUris:
+          - https://kargo.hub.fkdevops.site/login
+          - http://localhost:*/auth/callback
+        defaultClientScopes: [openid, profile, email, groups]
+      - clientId: backstage
+        protocol: openid-connect
+        publicClient: false
+        standardFlowEnabled: true
+        redirectUris: [https://backstage.hub.fkdevops.site/api/auth/oidc/handler/frame]
+        defaultClientScopes: [openid, profile, email, groups]
+      - clientId: grafana
+        protocol: openid-connect
+        publicClient: false
+        standardFlowEnabled: true
+        redirectUris: [https://grafana.hub.fkdevops.site/login/generic_oauth]
+        defaultClientScopes: [openid, profile, email, groups]

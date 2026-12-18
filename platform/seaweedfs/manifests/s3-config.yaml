@@ -1,0 +1,37 @@
+# Renders the SeaweedFS S3 identity file from Vault. The Bank-Vaults webhook mutates this Secret
+# because the namespace opts in and the data contains vault: references – no plaintext in Git.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: seaweedfs
+  labels:
+    vault.security.banzaicloud.io/mutate: enabled
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: seaweedfs-s3-config
+  namespace: seaweedfs
+  annotations:
+    vault.security.banzaicloud.io/vault-addr: https://vault.vault:8200
+    vault.security.banzaicloud.io/vault-role: seaweedfs
+    vault.security.banzaicloud.io/vault-path: kubernetes
+    vault.security.banzaicloud.io/vault-tls-secret: vault-tls
+    vault.security.banzaicloud.io/vault-tls-secret-namespace: vault
+type: Opaque
+stringData:
+  seaweedfs_s3_config: |
+    {
+      "identities": [
+        {
+          "name": "platform-root",
+          "credentials": [
+            {
+              "accessKey": "vault:secret/data/platform/seaweedfs#access_key",
+              "secretKey": "vault:secret/data/platform/seaweedfs#secret_key"
+            }
+          ],
+          "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+        }
+      ]
+    }

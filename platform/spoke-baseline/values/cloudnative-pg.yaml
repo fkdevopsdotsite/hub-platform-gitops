@@ -1,0 +1,3 @@
+replicaCount: 1
+monitoring:
+  podMonitorEnabled: false   # metrics flow through the Spoke Prometheus agent

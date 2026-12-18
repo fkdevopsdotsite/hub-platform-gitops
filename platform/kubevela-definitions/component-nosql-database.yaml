@@ -1,0 +1,33 @@
+# Usage: { name: cache, type: nosql-database, properties: { engine: valkey, size: small } }
+apiVersion: core.oam.dev/v1beta1
+kind: ComponentDefinition
+metadata:
+  name: nosql-database
+  annotations:
+    definition.oam.dev/description: MongoDB or Valkey instance with credentials in Vault
+spec:
+  workload:
+    definition:
+      apiVersion: platform.fkdevops.site/v1alpha1
+      kind: XNoSQLDatabase
+  schematic:
+    cue:
+      template: |
+        output: {
+          apiVersion: "platform.fkdevops.site/v1alpha1"
+          kind:       "XNoSQLDatabase"
+          metadata: name: context.appName + "-" + context.name
+          spec: {
+            app:     context.appName
+            env:     context.appLabels["env"]
+            cluster: context.appLabels["cluster"]
+            engine:  parameter.engine
+            size:    parameter.size
+            if parameter.version != _|_ { version: parameter.version }
+          }
+        }
+        parameter: {
+          engine:   "mongodb" | "valkey"
+          size:     *"small" | "medium" | "large"
+          version?: string
+        }

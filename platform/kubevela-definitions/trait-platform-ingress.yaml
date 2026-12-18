@@ -1,0 +1,47 @@
+# Exposes the component at <app>.apps.<cluster>.fkdevops.site with a Vault PKI certificate.
+#   traits: [{ type: platform-ingress, properties: { port: 8080 } }]
+apiVersion: core.oam.dev/v1beta1
+kind: TraitDefinition
+metadata:
+  name: platform-ingress
+  annotations:
+    definition.oam.dev/description: Traefik Ingress on <app>.apps.<cluster>.fkdevops.site (TLS via vault-pki)
+spec:
+  appliesToWorkloads: [deployments.apps]
+  schematic:
+    cue:
+      template: |
+        host: context.appName + ".apps." + context.appLabels["cluster"] + ".fkdevops.site"
+        outputs: service: {
+          apiVersion: "v1"
+          kind:       "Service"
+          metadata: name: context.name
+          spec: {
+            selector: "app.oam.dev/component": context.name
+            ports: [{ port: parameter.port, targetPort: parameter.port }]
+          }
+        }
+        outputs: ingress: {
+          apiVersion: "networking.k8s.io/v1"
+          kind:       "Ingress"
+          metadata: {
+            name: context.name
+            annotations: {
+              "cert-manager.io/cluster-issuer":                       "vault-pki"
+              "traefik.ingress.kubernetes.io/router.entrypoints":     "websecure"
+            }
+          }
+          spec: {
+            ingressClassName: "traefik"
+            rules: [{
+              host: host
+              http: paths: [{
+                path: "/"
+                pathType: "Prefix"
+                backend: service: { name: context.name, port: number: parameter.port }
+              }]
+            }]
+            tls: [{ hosts: [host], secretName: context.name + "-tls" }]
+          }
+        }
+        parameter: port: *8080 | int

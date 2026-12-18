@@ -1,0 +1,12 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - functions.yaml
+  - xrd-postgresdatabase.yaml
+  - composition-postgresdatabase.yaml
+  - xrd-objectbucket.yaml
+  - composition-objectbucket.yaml
+  - xrd-nosqldatabase.yaml
+  - composition-nosqldatabase.yaml
+  - xrd-k3scluster.yaml
+  - composition-k3scluster.yaml

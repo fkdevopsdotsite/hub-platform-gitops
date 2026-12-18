@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: vault
+  labels:
+    # Bank-Vaults webhook must never mutate Vault itself
+    vault.security.banzaicloud.io/mutate: "false"

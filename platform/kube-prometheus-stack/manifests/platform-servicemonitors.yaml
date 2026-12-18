@@ -1,0 +1,27 @@
+# Platform components without chart-native ServiceMonitors
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: seaweedfs
+  namespace: monitoring
+spec:
+  namespaceSelector: { matchNames: [seaweedfs] }
+  selector:
+    matchLabels: { app.kubernetes.io/name: seaweedfs }
+  endpoints:
+    - port: metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: keycloak
+  namespace: monitoring
+spec:
+  namespaceSelector: { matchNames: [keycloak] }
+  selector:
+    matchLabels: { app: keycloak }
+  endpoints:
+    - port: management
+      path: /metrics
+      interval: 30s

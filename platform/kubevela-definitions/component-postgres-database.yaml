@@ -1,0 +1,39 @@
+# Usage in deploy/<env>/vela-app.yaml:
+#   - name: db
+#     type: postgres-database
+#     properties: { size: small, version: "17", extensions: [pgcrypto] }
+# app/env/cluster are taken from the Application labels set by the Backstage template.
+apiVersion: core.oam.dev/v1beta1
+kind: ComponentDefinition
+metadata:
+  name: postgres-database
+  annotations:
+    definition.oam.dev/description: Self-service PostgreSQL (CloudNativePG) with credentials in Vault
+spec:
+  workload:
+    definition:
+      apiVersion: platform.fkdevops.site/v1alpha1
+      kind: XPostgresDatabase
+  schematic:
+    cue:
+      template: |
+        output: {
+          apiVersion: "platform.fkdevops.site/v1alpha1"
+          kind:       "XPostgresDatabase"
+          metadata: name: context.appName + "-" + context.name
+          spec: {
+            app:     context.appName
+            env:     context.appLabels["env"]
+            cluster: context.appLabels["cluster"]
+            size:    parameter.size
+            version: parameter.version
+            if parameter.extensions != _|_ { extensions: parameter.extensions }
+            if parameter.instances != _|_ { instances: parameter.instances }
+          }
+        }
+        parameter: {
+          size:       *"small" | "medium" | "large"
+          version:    *"17" | "16" | "15"
+          extensions?: [...string]
+          instances?: int
+        }

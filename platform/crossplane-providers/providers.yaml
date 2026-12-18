@@ -1,0 +1,92 @@
+# Spoke K3s clusters on KVM: no mature native libvirt provider exists, so the XK3sCluster
+# Composition runs the same dmacvicar/libvirt Terraform module as infra-terraform via provider-terraform.
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata:
+  name: provider-terraform
+spec:
+  package: xpkg.upbound.io/upbound/provider-terraform:v0.22.0
+  runtimeConfigRef:
+    name: provider-terraform
+---
+# Creates MongoDBCommunity / Valkey CRs and KubeVela cluster joins from Compositions.
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata:
+  name: provider-kubernetes
+spec:
+  package: xpkg.crossplane.io/crossplane-contrib/provider-kubernetes:v1.5.0
+  runtimeConfigRef:
+    name: provider-kubernetes
+---
+# S3 family only (buckets on SeaweedFS via its S3-compatible endpoint).
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata:
+  name: provider-aws-s3
+spec:
+  package: xpkg.crossplane.io/crossplane-contrib/provider-aws-s3:v2.10.0
+  runtimeConfigRef:
+    name: provider-aws-s3
+---
+# Writes generated credentials to secret/data/apps/<app>/<env>/* (policy platform-crossplane-policy).
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata:
+  name: provider-vault
+spec:
+  package: xpkg.crossplane.io/crossplane-contrib/provider-vault:v1.0.0
+  runtimeConfigRef:
+    name: provider-vault
+---
+# DeploymentRuntimeConfigs pin ServiceAccount names so Vault Kubernetes auth roles can bind to them.
+apiVersion: pkg.crossplane.io/v1beta1
+kind: DeploymentRuntimeConfig
+metadata:
+  name: provider-terraform
+spec:
+  serviceAccountTemplate:
+    metadata:
+      name: provider-terraform
+  deploymentTemplate:
+    spec:
+      selector: {}
+      template:
+        spec:
+          containers:
+            - name: package-runtime
+              args:
+                - --poll=5m
+                - --max-reconcile-rate=5
+              # libvirt + SSH to the KVM host; key is injected by the Bank-Vaults webhook from
+              # secret/data/platform/libvirt (see providerconfigs.yaml)
+              resources:
+                requests: { cpu: 100m, memory: 256Mi }
+                limits: { memory: 1Gi }
+---
+apiVersion: pkg.crossplane.io/v1beta1
+kind: DeploymentRuntimeConfig
+metadata:
+  name: provider-kubernetes
+spec:
+  serviceAccountTemplate:
+    metadata:
+      name: provider-kubernetes
+---
+apiVersion: pkg.crossplane.io/v1beta1
+kind: DeploymentRuntimeConfig
+metadata:
+  name: provider-aws-s3
+spec:
+  serviceAccountTemplate:
+    metadata:
+      name: provider-aws-s3
+---
+apiVersion: pkg.crossplane.io/v1beta1
+kind: DeploymentRuntimeConfig
+metadata:
+  name: provider-vault
+spec:
+  serviceAccountTemplate:
+    metadata:
+      name: provider-vault

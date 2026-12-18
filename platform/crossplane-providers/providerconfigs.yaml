@@ -1,0 +1,96 @@
+# provider-kubernetes: in-cluster (Hub). Spoke ProviderConfigs are created by the XK3sCluster Composition.
+apiVersion: kubernetes.crossplane.io/v1alpha1
+kind: ProviderConfig
+metadata:
+  name: hub
+spec:
+  credentials:
+    source: InjectedIdentity
+---
+# provider-terraform: libvirt over SSH to the KVM host. Secret libvirt-ssh (below) is rendered by the
+# Bank-Vaults webhook from secret/data/platform/libvirt: keys id_ed25519 (private key for the KVM host)
+# and spoke.tfvars (ssh_public_key for break-glass access to Spoke nodes).
+apiVersion: tf.upbound.io/v1beta1
+kind: ProviderConfig
+metadata:
+  name: libvirt
+spec:
+  configuration: |
+    terraform {
+      required_providers {
+        libvirt = { source = "dmacvicar/libvirt", version = "~> 0.8.0" }
+      }
+      backend "kubernetes" {
+        secret_suffix     = "tf-libvirt"
+        namespace         = "crossplane-system"
+        in_cluster_config = true
+      }
+    }
+    provider "libvirt" {
+      uri = "qemu+ssh://platform@kvm-host.fkdevops.site/system?keyfile=/tf/ssh/id_ed25519&no_verify=1"
+    }
+  credentials:
+    - filename: id_ed25519
+      source: Secret
+      secretRef:
+        namespace: crossplane-system
+        name: libvirt-ssh
+        key: id_ed25519
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: libvirt-ssh
+  namespace: crossplane-system
+  annotations:
+    vault.security.banzaicloud.io/vault-addr: https://vault.vault:8200
+    vault.security.banzaicloud.io/vault-role: crossplane
+    vault.security.banzaicloud.io/vault-path: kubernetes
+    vault.security.banzaicloud.io/vault-tls-secret: vault-tls
+    vault.security.banzaicloud.io/vault-tls-secret-namespace: vault
+type: Opaque
+stringData:
+  id_ed25519: vault:secret/data/platform/libvirt#ssh_private_key
+  spoke.tfvars: |
+    ssh_public_key = "vault:secret/data/platform/libvirt#ssh_public_key"
+---
+# provider-aws-s3 pointed at SeaweedFS. Keys come from secret/data/platform/seaweedfs and are
+# materialised into Secret seaweedfs-s3-root by the Bank-Vaults webhook (see seaweedfs/manifests).
+apiVersion: aws.upbound.io/v1beta1
+kind: ProviderConfig
+metadata:
+  name: seaweedfs
+spec:
+  credentials:
+    source: Secret
+    secretRef:
+      namespace: crossplane-system
+      name: seaweedfs-s3-root
+      key: credentials
+  endpoint:
+    url:
+      type: Static
+      static: https://s3.hub.fkdevops.site
+    hostnameImmutable: true
+  s3_use_path_style: true
+  skip_credentials_validation: true
+  skip_region_validation: true
+  skip_requesting_account_id: true
+---
+# NOTE: field names follow crossplane-contrib/provider-vault v1.x; re-check against the installed
+# CRD (kubectl explain providerconfig.vault.upbound.io) before the first sync.
+apiVersion: vault.upbound.io/v1beta1
+kind: ProviderConfig
+metadata:
+  name: vault
+spec:
+  address: https://vault.vault:8200
+  skip_child_token: true
+  credentials:
+    source: Secret
+    secretRef:
+      namespace: crossplane-system
+      name: crossplane-vault-token
+      key: token
+  # crossplane-vault-token is rendered by the Bank-Vaults webhook from the Kubernetes auth role
+  # "crossplane" (see crossplane-compositions/vault-token-renewer.yaml).

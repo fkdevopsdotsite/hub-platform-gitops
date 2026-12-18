@@ -1,0 +1,30 @@
+# Single-node SeaweedFS with S3 gateway; buckets are provisioned by Crossplane XObjectBucket.
+global:
+  enableReplication: false
+master:
+  replicas: 1
+  data:
+    type: persistentVolumeClaim
+    size: 2Gi
+volume:
+  replicas: 1
+  dataDirs:
+    - name: data
+      type: persistentVolumeClaim
+      size: 50Gi
+      maxVolumes: 0
+filer:
+  replicas: 1
+  data:
+    type: persistentVolumeClaim
+    size: 5Gi
+  s3:
+    enabled: true
+    port: 8333
+    enableAuth: true
+    # Root identity (access/secret) comes from secret/data/platform/seaweedfs via the Bank-Vaults webhook
+    existingConfigSecret: seaweedfs-s3-config
+  ingress:
+    enabled: false
+s3:
+  enabled: false   # served by the filer above

@@ -1,0 +1,42 @@
+# Spoke K3s cluster on KVM. One VM per cluster (dev/test) or N VMs (prod) provisioned through
+# provider-terraform using the same dmacvicar/libvirt module as infra-terraform.
+apiVersion: apiextensions.crossplane.io/v2
+kind: CompositeResourceDefinition
+metadata:
+  name: xk3sclusters.platform.fkdevops.site
+spec:
+  group: platform.fkdevops.site
+  names:
+    kind: XK3sCluster
+    plural: xk3sclusters
+  scope: Cluster
+  versions:
+    - name: v1alpha1
+      served: true
+      referenceable: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              required: [name, env]
+              properties:
+                name:
+                  type: string
+                  description: Cluster name -> *.apps.<name>.fkdevops.site, Vault mount kubernetes-<env>
+                env: { type: string, enum: [dev, test, prod] }
+                nodes: { type: integer, minimum: 1, maximum: 5, default: 1 }
+                vcpu: { type: integer, default: 4 }
+                memoryMb: { type: integer, default: 8192 }
+                diskGb: { type: integer, default: 60 }
+                k3sVersion: { type: string, default: v1.31.4+k3s1 }
+                staticIp:
+                  type: string
+                  description: Address of the Traefik LB / first node, published as *.apps.<name> wildcard
+            status:
+              type: object
+              properties:
+                apiServer: { type: string }
+                ingressIp: { type: string }
+                phase: { type: string }

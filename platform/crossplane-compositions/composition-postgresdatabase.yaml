@@ -1,0 +1,217 @@
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: postgresdatabase.cnpg
+  labels:
+    provider: cloudnative-pg
+spec:
+  compositeTypeRef:
+    apiVersion: platform.fkdevops.site/v1alpha1
+    kind: XPostgresDatabase
+  mode: Pipeline
+  pipeline:
+    - step: render
+      functionRef:
+        name: function-go-templating
+      input:
+        apiVersion: gotemplating.fn.crossplane.io/v1beta1
+        kind: GoTemplate
+        source: Inline
+        inline:
+          template: |
+            {{- $xr := .observed.composite.resource }}
+            {{- $app := $xr.spec.app }}
+            {{- $env := $xr.spec.env }}
+            {{- $cluster := default $env $xr.spec.cluster }}
+            {{- $ns := printf "%s-%s" $app $env }}
+            {{- $name := printf "%s-postgres" $app }}
+            {{- $instances := default (ternary 2 1 (eq $env "prod")) $xr.spec.instances }}
+            {{- $sizes := dict
+                  "small"  (dict "storage" "5Gi"  "cpu" "250m" "memory" "512Mi")
+                  "medium" (dict "storage" "20Gi" "cpu" "500m" "memory" "1Gi")
+                  "large"  (dict "storage" "50Gi" "cpu" "1"    "memory" "2Gi") }}
+            {{- $size := index $sizes $xr.spec.size }}
+            ---
+            # CNPG Cluster on the target cluster (ProviderConfig per cluster: hub | <XK3sCluster name>)
+            apiVersion: kubernetes.crossplane.io/v1alpha2
+            kind: Object
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: cnpg-cluster
+            spec:
+              providerConfigRef:
+                name: {{ $cluster }}
+              forProvider:
+                manifest:
+                  apiVersion: postgresql.cnpg.io/v1
+                  kind: Cluster
+                  metadata:
+                    name: {{ $name }}
+                    namespace: {{ $ns }}
+                    labels:
+                      app: {{ $app }}
+                      env: {{ $env }}
+                  spec:
+                    instances: {{ $instances }}
+                    imageName: ghcr.io/cloudnative-pg/postgresql:{{ $xr.spec.version }}
+                    storage:
+                      size: {{ $size.storage }}
+                    resources:
+                      requests: { cpu: {{ $size.cpu | quote }}, memory: {{ $size.memory }} }
+                      limits: { memory: {{ $size.memory }} }
+                    bootstrap:
+                      initdb:
+                        database: {{ $app | replace "-" "_" }}
+                        owner: {{ $app | replace "-" "_" }}
+                        {{- if $xr.spec.extensions }}
+                        postInitApplicationSQL:
+                          {{- range $xr.spec.extensions }}
+                          - CREATE EXTENSION IF NOT EXISTS "{{ . }}";
+                          {{- end }}
+                        {{- end }}
+                    monitoring:
+                      enablePodMonitor: true
+                      podMonitorMetricRelabelings:
+                        - action: replace
+                          replacement: {{ $app }}
+                          targetLabel: app
+                        - action: replace
+                          replacement: {{ $env }}
+                          targetLabel: env
+                    {{- if eq $env "prod" }}
+                    backup:
+                      retentionPolicy: 30d
+                      barmanObjectStore:
+                        destinationPath: s3://{{ $app }}-{{ $env }}-pgbackup/
+                        endpointURL: https://s3.hub.fkdevops.site
+                        s3Credentials:
+                          accessKeyId:
+                            name: {{ $name }}-backup-s3
+                            key: access_key
+                          secretAccessKey:
+                            name: {{ $name }}-backup-s3
+                            key: secret_key
+                        wal:
+                          compression: gzip
+                    {{- end }}
+              # Pull generated credentials back so they can be written to Vault
+              connectionDetails:
+                - apiVersion: v1
+                  kind: Secret
+                  name: {{ $name }}-app
+                  namespace: {{ $ns }}
+                  fieldPath: data.username
+                  toConnectionSecretKey: username
+                - apiVersion: v1
+                  kind: Secret
+                  name: {{ $name }}-app
+                  namespace: {{ $ns }}
+                  fieldPath: data.password
+                  toConnectionSecretKey: password
+                - apiVersion: v1
+                  kind: Secret
+                  name: {{ $name }}-app
+                  namespace: {{ $ns }}
+                  fieldPath: data.uri
+                  toConnectionSecretKey: uri
+              writeConnectionSecretToRef:
+                name: {{ $name }}-conn
+                namespace: crossplane-system
+            {{- if eq $env "prod" }}
+            ---
+            # Dedicated backup bucket on SeaweedFS
+            apiVersion: platform.fkdevops.site/v1alpha1
+            kind: XObjectBucket
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: backup-bucket
+              namespace: {{ $ns }}
+            spec:
+              app: {{ $app }}
+              env: {{ $env }}
+              name: pgbackup
+              secretName: {{ $name }}-backup-s3
+            {{- end }}
+            ---
+            # Scheduled daily backup (prod) + ScheduledBackup is harmless without backup config -> prod only
+            {{- if eq $env "prod" }}
+            apiVersion: kubernetes.crossplane.io/v1alpha2
+            kind: Object
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: scheduled-backup
+            spec:
+              providerConfigRef:
+                name: {{ $cluster }}
+              forProvider:
+                manifest:
+                  apiVersion: postgresql.cnpg.io/v1
+                  kind: ScheduledBackup
+                  metadata:
+                    name: {{ $name }}-daily
+                    namespace: {{ $ns }}
+                  spec:
+                    schedule: "0 0 2 * * *"
+                    backupOwnerReference: self
+                    cluster:
+                      name: {{ $name }}
+            {{- end }}
+            {{- $cnpg := index .observed.resources "cnpg-cluster" }}
+            {{- if and $cnpg $cnpg.connectionDetails }}
+            {{- $cd := $cnpg.connectionDetails }}
+            ---
+            # Assemble the Vault payload from the CNPG generated credentials (observed connection details)
+            apiVersion: kubernetes.crossplane.io/v1alpha2
+            kind: Object
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: vault-payload
+            spec:
+              providerConfigRef:
+                name: hub
+              forProvider:
+                manifest:
+                  apiVersion: v1
+                  kind: Secret
+                  metadata:
+                    name: {{ $name }}-conn-vault
+                    namespace: crossplane-system
+                  type: Opaque
+                  stringData:
+                    data.json: |
+                      {{ dict
+                           "host"     (printf "%s-rw.%s.svc" $name $ns)
+                           "port"     "5432"
+                           "database" ($app | replace "-" "_")
+                           "username" ($cd.username | b64dec)
+                           "password" ($cd.password | b64dec)
+                           "uri"      ($cd.uri | b64dec)
+                         | toJson }}
+            ---
+            # Write credentials to Vault: secret/data/apps/<app>/<env>/postgres
+            apiVersion: kv.vault.upbound.io/v1alpha1
+            kind: SecretV2
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: vault-secret
+            spec:
+              providerConfigRef:
+                name: vault
+              forProvider:
+                mount: secret
+                name: apps/{{ $app }}/{{ $env }}/postgres
+                dataJsonSecretRef:
+                  name: {{ $name }}-conn-vault
+                  namespace: crossplane-system
+                  key: data.json
+            {{- end }}
+            ---
+            # Composite status
+            apiVersion: platform.fkdevops.site/v1alpha1
+            kind: XPostgresDatabase
+            status:
+              host: {{ $name }}-rw.{{ $ns }}.svc
+              vaultPath: secret/data/apps/{{ $app }}/{{ $env }}/postgres
+    - step: ready
+      functionRef:
+        name: function-auto-ready

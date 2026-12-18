@@ -1,0 +1,11 @@
+replicaCount: 1
+# Multi-cluster: Spoke clusters are joined via `vela cluster join` from the XK3sCluster Composition.
+multicluster:
+  enabled: true
+  clusterGateway:
+    replicaCount: 1
+# Built-in addon definitions are installed from kubevela-definitions (wave 0)
+admissionWebhooks:
+  enabled: true
+  certManager:
+    enabled: true

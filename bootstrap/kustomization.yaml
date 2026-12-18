@@ -1,0 +1,7 @@
+# Root of the App-of-Apps. infra-terraform creates Application "hub-platform-root"
+# pointing at this directory; everything else is reconciled from here.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - appproject-platform.yaml
+  - applications

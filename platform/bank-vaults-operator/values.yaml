@@ -1,0 +1,5 @@
+# Operator is pre-installed by infra-terraform cloud-init (same chart/version); ArgoCD adopts the release.
+replicaCount: 1
+monitoring:
+  serviceMonitor:
+    enabled: true

@@ -1,0 +1,28 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - bank-vaults-operator.yaml
+  - cert-manager.yaml
+  - trust-manager.yaml
+  - cloudnative-pg.yaml
+  - crossplane.yaml
+  - kubevela.yaml
+  - vault.yaml
+  - vault-secrets-webhook.yaml
+  - vault-pki.yaml
+  - crossplane-providers.yaml
+  - external-dns.yaml
+  - keycloak.yaml
+  - seaweedfs.yaml
+  - mongodb-operator.yaml
+  - valkey-operator.yaml
+  - backstage.yaml
+  - kargo.yaml
+  - kube-prometheus-stack.yaml
+  - crossplane-compositions.yaml
+  - kubevela-definitions.yaml
+  - iam-keycloak-gitops.yaml
+  - argocd-config.yaml
+  - spoke-baseline.yaml
+  - spoke-clusters.yaml
+  - dev-apps.yaml

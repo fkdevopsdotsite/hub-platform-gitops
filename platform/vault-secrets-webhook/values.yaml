@@ -1,0 +1,15 @@
+replicaCount: 2
+# Only mutate namespaces that opt in – keeps the webhook out of the critical path for everything else.
+namespaceSelector:
+  matchLabels:
+    vault.security.banzaicloud.io/mutate: "enabled"
+env:
+  VAULT_ADDR: https://vault.vault:8200
+  VAULT_TLS_SECRET: vault-tls
+  VAULT_TLS_SECRET_NS: vault
+  VAULT_AUTH_METHOD: kubernetes
+  VAULT_PATH: kubernetes
+certificate:
+  useCertManager: true
+podDisruptionBudget:
+  enabled: true

@@ -1,0 +1,92 @@
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: nosqldatabase.operators
+spec:
+  compositeTypeRef:
+    apiVersion: platform.fkdevops.site/v1alpha1
+    kind: XNoSQLDatabase
+  mode: Pipeline
+  pipeline:
+    - step: render
+      functionRef:
+        name: function-go-templating
+      input:
+        apiVersion: gotemplating.fn.crossplane.io/v1beta1
+        kind: GoTemplate
+        source: Inline
+        inline:
+          template: |
+            {{- $xr := .observed.composite.resource }}
+            {{- $app := $xr.spec.app }}{{ $env := $xr.spec.env }}
+            {{- $cluster := default $env $xr.spec.cluster }}
+            {{- $ns := printf "%s-%s" $app $env }}
+            {{- $name := printf "%s-%s" $app $xr.spec.engine }}
+            {{- $storage := index (dict "small" "2Gi" "medium" "10Gi" "large" "50Gi") $xr.spec.size }}
+            {{- $members := ternary 3 1 (eq $env "prod") }}
+            ---
+            apiVersion: kubernetes.crossplane.io/v1alpha2
+            kind: Object
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: instance
+            spec:
+              providerConfigRef:
+                name: {{ $cluster }}
+              forProvider:
+                manifest:
+            {{- if eq $xr.spec.engine "mongodb" }}
+                  apiVersion: mongodbcommunity.mongodb.com/v1
+                  kind: MongoDBCommunity
+                  metadata:
+                    name: {{ $name }}
+                    namespace: {{ $ns }}
+                    labels: { app: {{ $app }}, env: {{ $env }} }
+                  spec:
+                    members: {{ $members }}
+                    type: ReplicaSet
+                    version: {{ default "8.0.4" $xr.spec.version | quote }}
+                    security:
+                      authentication:
+                        modes: [SCRAM]
+                    users:
+                      - name: {{ $app }}
+                        db: admin
+                        passwordSecretRef:
+                          name: {{ $name }}-password
+                        roles:
+                          - { name: readWrite, db: {{ $app | replace "-" "_" }} }
+                        scramCredentialsSecretName: {{ $name }}-scram
+                    statefulSet:
+                      spec:
+                        volumeClaimTemplates:
+                          - metadata: { name: data-volume }
+                            spec:
+                              resources: { requests: { storage: {{ $storage }} } }
+                    prometheus:
+                      username: metrics
+                      passwordSecretRef: { name: {{ $name }}-metrics }
+            {{- else }}
+                  apiVersion: hyperspike.io/v1
+                  kind: Valkey
+                  metadata:
+                    name: {{ $name }}
+                    namespace: {{ $ns }}
+                    labels: { app: {{ $app }}, env: {{ $env }} }
+                  spec:
+                    nodes: {{ $members }}
+                    tls: true
+                    storage:
+                      spec:
+                        resources: { requests: { storage: {{ $storage }} } }
+                    prometheus: true
+            {{- end }}
+            ---
+            apiVersion: platform.fkdevops.site/v1alpha1
+            kind: XNoSQLDatabase
+            status:
+              host: {{ $name }}-svc.{{ $ns }}.svc
+              vaultPath: secret/data/apps/{{ $app }}/{{ $env }}/{{ $xr.spec.engine }}
+    - step: ready
+      functionRef:
+        name: function-auto-ready

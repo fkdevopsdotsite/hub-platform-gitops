@@ -1,0 +1,39 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-10"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: Hub platform components (operated by platform-admins)
+  sourceRepos:
+    - https://github.com/fkdevopsdotsite/hub-platform-gitops.git
+    - https://github.com/fkdevopsdotsite/iam-keycloak-gitops.git
+    - https://charts.jetstack.io
+    - https://charts.crossplane.io/stable
+    - https://kubevela.github.io/charts
+    - https://cloudnative-pg.github.io/charts
+    - https://kubernetes-sigs.github.io/external-dns/
+    - https://seaweedfs.github.io/seaweedfs/helm
+    - https://mongodb.github.io/helm-charts
+    - https://valkey.io/valkey-helm/
+    - https://prometheus-community.github.io/helm-charts
+    - ghcr.io/bank-vaults/helm-charts
+    - ghcr.io/backstage/charts
+    - ghcr.io/akuity/kargo-charts
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: "*"
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"
+  roles:
+    - name: platform-admins
+      description: Full control via Keycloak group platform-admins
+      policies:
+        - p, proj:platform:platform-admins, applications, *, platform/*, allow
+      groups:
+        - platform-admins

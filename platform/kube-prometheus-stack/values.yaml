@@ -1,0 +1,107 @@
+fullnameOverride: kube-prometheus-stack
+
+prometheus:
+  prometheusSpec:
+    retention: 15d
+    # Pick up every ServiceMonitor/PodMonitor/PrometheusRule in the cluster (apps + platform)
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          resources:
+            requests:
+              storage: 30Gi
+    # Spoke clusters push via remote-write (Prometheus agent mode on each Spoke, configured by the
+    # XK3sCluster Composition) – external label identifies the source cluster.
+    enableRemoteWriteReceiver: true
+    externalLabels:
+      cluster: hub
+  # Remote-write endpoint for Spoke Prometheus agents
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    annotations:
+      cert-manager.io/cluster-issuer: vault-pki
+      traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    hosts: [prometheus.hub.fkdevops.site]
+    paths: [/api/v1/write]
+    tls:
+      - hosts: [prometheus.hub.fkdevops.site]
+        secretName: prometheus-tls
+
+alertmanager:
+  enabled: true
+
+grafana:
+  serviceAccount:
+    name: kube-prometheus-stack-grafana
+  podAnnotations:
+    vault.security.banzaicloud.io/vault-addr: https://vault.vault:8200
+    vault.security.banzaicloud.io/vault-role: oidc-clients
+    vault.security.banzaicloud.io/vault-path: kubernetes
+    vault.security.banzaicloud.io/vault-tls-secret: vault-tls
+    vault.security.banzaicloud.io/vault-tls-secret-namespace: vault
+  env:
+    GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET: vault:secret/data/platform/oidc/grafana#client_secret
+  # local admin kept only for break-glass; password lives in Vault (manifests/grafana-admin.yaml)
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    annotations:
+      cert-manager.io/cluster-issuer: vault-pki
+      traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    hosts: [grafana.hub.fkdevops.site]
+    tls:
+      - hosts: [grafana.hub.fkdevops.site]
+        secretName: grafana-tls
+  grafana.ini:
+    server:
+      root_url: https://grafana.hub.fkdevops.site
+    auth:
+      disable_login_form: true
+      oauth_auto_login: true
+    auth.generic_oauth:
+      enabled: true
+      name: Keycloak
+      client_id: grafana
+      scopes: openid profile email groups
+      auth_url: https://keycloak.hub.fkdevops.site/realms/platform/protocol/openid-connect/auth
+      token_url: https://keycloak.hub.fkdevops.site/realms/platform/protocol/openid-connect/token
+      api_url: https://keycloak.hub.fkdevops.site/realms/platform/protocol/openid-connect/userinfo
+      login_attribute_path: preferred_username
+      groups_attribute_path: groups
+      # platform-admins -> Admin (Platform Infrastructure folder); dev-team-* -> Editor; others -> Viewer
+      role_attribute_path: >-
+        contains(groups[*], 'platform-admins') && 'Admin' ||
+        length(groups[?starts_with(@, 'dev-team-')]) > `0` && 'Editor' || 'Viewer'
+      role_attribute_strict: true
+      allow_assign_grafana_admin: true
+      use_refresh_token: true
+    users:
+      auto_assign_org_role: Viewer
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      labelValue: "1"
+      searchNamespace: ALL
+      folderAnnotation: grafana_folder
+      provider:
+        foldersFromFilesStructure: true
+    datasources:
+      enabled: true
+  defaultDashboardsEnabled: true
+  # Chart-bundled Kubernetes dashboards land in the admin-only folder
+  defaultDashboardsFolder: Platform Infrastructure
+
+nodeExporter:
+  enabled: true
+kubeStateMetrics:
+  enabled: true

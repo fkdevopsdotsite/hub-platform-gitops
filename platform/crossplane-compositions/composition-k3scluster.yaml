@@ -1,0 +1,186 @@
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: k3scluster.libvirt
+spec:
+  compositeTypeRef:
+    apiVersion: platform.fkdevops.site/v1alpha1
+    kind: XK3sCluster
+  mode: Pipeline
+  pipeline:
+    - step: render
+      functionRef:
+        name: function-go-templating
+      input:
+        apiVersion: gotemplating.fn.crossplane.io/v1beta1
+        kind: GoTemplate
+        source: Inline
+        inline:
+          template: |
+            {{- $xr := .observed.composite.resource }}
+            {{- $name := $xr.spec.name }}
+            {{- $env := $xr.spec.env }}
+            {{- $ws := index .observed.resources "workspace" }}
+            ---
+            # 1. VMs + K3s via Terraform (module lives in infra-terraform/modules/k3s-spoke)
+            apiVersion: tf.upbound.io/v1beta1
+            kind: Workspace
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: workspace
+            spec:
+              providerConfigRef:
+                name: libvirt
+              forProvider:
+                source: Remote
+                module: git::https://github.com/fkdevopsdotsite/infra-terraform.git//modules/k3s-spoke?ref=main
+                vars:
+                  - { key: cluster_name, value: {{ $name | quote }} }
+                  - { key: node_count,   value: {{ $xr.spec.nodes | quote }} }
+                  - { key: vm_vcpu,      value: {{ $xr.spec.vcpu | quote }} }
+                  - { key: vm_memory_mb, value: {{ $xr.spec.memoryMb | quote }} }
+                  - { key: vm_disk_gb,   value: {{ $xr.spec.diskGb | quote }} }
+                  - { key: k3s_version,  value: {{ $xr.spec.k3sVersion | quote }} }
+                  {{- if $xr.spec.staticIp }}
+                  - { key: static_ip,    value: {{ $xr.spec.staticIp | quote }} }
+                  {{- end }}
+                # spoke.tfvars (Secret libvirt-ssh, rendered from Vault secret/platform/libvirt):
+                #   ssh_public_key = "ssh-ed25519 …"   libvirt_network/pool overrides if needed
+                varFiles:
+                  - source: SecretKey
+                    secretKeyRef:
+                      namespace: crossplane-system
+                      name: libvirt-ssh
+                      key: spoke.tfvars
+              # Module outputs: api_server, ingress_ip, ca_crt, client_crt, client_key, kubeconfig
+              writeConnectionSecretToRef:
+                name: k3s-{{ $name }}-conn
+                namespace: crossplane-system
+            {{- if and $ws $ws.resource.status $ws.resource.status.atProvider $ws.resource.status.atProvider.outputs }}
+            {{- $out := $ws.resource.status.atProvider.outputs }}
+            ---
+            # 2. provider-kubernetes ProviderConfig for the new Spoke (used by XPostgresDatabase/XNoSQLDatabase)
+            apiVersion: kubernetes.crossplane.io/v1alpha1
+            kind: ProviderConfig
+            metadata:
+              name: {{ $name }}
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: providerconfig
+            spec:
+              credentials:
+                source: Secret
+                secretRef:
+                  namespace: crossplane-system
+                  name: k3s-{{ $name }}-conn
+                  key: kubeconfig
+            ---
+            # 3. Wildcard DNS for applications on the Spoke (external-dns on the Hub owns the router)
+            apiVersion: kubernetes.crossplane.io/v1alpha2
+            kind: Object
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: dnsendpoint
+            spec:
+              providerConfigRef:
+                name: hub
+              forProvider:
+                manifest:
+                  apiVersion: externaldns.k8s.io/v1alpha1
+                  kind: DNSEndpoint
+                  metadata:
+                    name: spoke-{{ $name }}
+                    namespace: external-dns
+                  spec:
+                    endpoints:
+                      - dnsName: "*.apps.{{ $name }}.fkdevops.site"
+                        recordType: A
+                        recordTTL: 300
+                        targets: [{{ $out.ingress_ip | quote }}]
+            ---
+            # 4. Vault Kubernetes auth for the Spoke: mount kubernetes-<env> configured with the Spoke API
+            apiVersion: kubernetes.vault.upbound.io/v1alpha1
+            kind: AuthBackendConfig
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: vault-k8s-auth
+            spec:
+              providerConfigRef:
+                name: vault
+              forProvider:
+                backend: kubernetes-{{ $env }}
+                kubernetesHost: {{ $out.api_server | quote }}
+                kubernetesCaCert: {{ $out.ca_crt | quote }}
+                disableLocalCaJwt: true
+            ---
+            # 5. KubeVela multi-cluster join (vela-core reads X509 cluster secrets in vela-system)
+            apiVersion: kubernetes.crossplane.io/v1alpha2
+            kind: Object
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: vela-cluster
+            spec:
+              providerConfigRef:
+                name: hub
+              forProvider:
+                manifest:
+                  apiVersion: v1
+                  kind: Secret
+                  metadata:
+                    name: {{ $name }}
+                    namespace: vela-system
+                    labels:
+                      cluster.core.oam.dev/cluster-credential-type: X509Certificate
+                      env: {{ $env }}
+                  type: Opaque
+                  stringData:
+                    endpoint: {{ $out.api_server | quote }}
+                    ca.crt: {{ $out.ca_crt | quote }}
+                    tls.crt: {{ $out.client_crt | quote }}
+                    tls.key: {{ $out.client_key | quote }}
+            ---
+            # 6. Register the Spoke in the Hub ArgoCD. The cluster generator in platform/spoke-baseline
+            #    then installs CNPG, Prometheus agent and the Vault webhook on it automatically.
+            apiVersion: kubernetes.crossplane.io/v1alpha2
+            kind: Object
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: argocd-cluster
+            spec:
+              providerConfigRef:
+                name: hub
+              forProvider:
+                manifest:
+                  apiVersion: v1
+                  kind: Secret
+                  metadata:
+                    name: cluster-{{ $name }}
+                    namespace: argocd
+                    labels:
+                      argocd.argoproj.io/secret-type: cluster
+                      env: {{ $env }}
+                  type: Opaque
+                  stringData:
+                    name: {{ $name }}
+                    server: {{ $out.api_server | quote }}
+                    config: |
+                      {"tlsClientConfig": {"insecure": false,
+                        "caData": {{ $out.ca_crt | b64enc | quote }},
+                        "certData": {{ $out.client_crt | b64enc | quote }},
+                        "keyData": {{ $out.client_key | b64enc | quote }}}}
+            ---
+            apiVersion: platform.fkdevops.site/v1alpha1
+            kind: XK3sCluster
+            status:
+              apiServer: {{ $out.api_server | quote }}
+              ingressIp: {{ $out.ingress_ip | quote }}
+              phase: Ready
+            {{- else }}
+            ---
+            apiVersion: platform.fkdevops.site/v1alpha1
+            kind: XK3sCluster
+            status:
+              phase: Provisioning
+            {{- end }}
+    - step: ready
+      functionRef:
+        name: function-auto-ready

@@ -1,0 +1,57 @@
+# Prometheus in agent mode: scrape the Spoke (kubelet, cAdvisor, pods with prometheus.io annotations,
+# CNPG PodMonitors via the operator-less kubernetes_sd) and remote-write to the Hub.
+server:
+  extraFlags: [agent]
+  statefulSet:
+    enabled: false
+  persistentVolume:
+    enabled: false
+  remoteWrite:
+    - url: https://prometheus.hub.fkdevops.site/api/v1/write
+      # TODO(platform): distribute the Vault PKI CA to Spokes (trust-manager Bundle via spoke-baseline)
+      # and switch to tls_config.ca_file. Spokes are on the private KVM network, so this is bounded risk.
+      tls_config:
+        insecure_skip_verify: true
+  retention: 2h
+alertmanager:
+  enabled: false
+kube-state-metrics:
+  enabled: true
+prometheus-node-exporter:
+  enabled: true
+prometheus-pushgateway:
+  enabled: false
+serverFiles:
+  prometheus.yml:
+    scrape_configs:
+      - job_name: kubernetes-pods
+        kubernetes_sd_configs: [{ role: pod }]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            action: keep
+            regex: "true"
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+            action: replace
+            target_label: __metrics_path__
+            regex: (.+)
+          - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+            action: replace
+            regex: ([^:]+)(?::\d+)?;(\d+)
+            replacement: $1:$2
+            target_label: __address__
+          - { source_labels: [__meta_kubernetes_namespace], target_label: namespace }
+          - { source_labels: [__meta_kubernetes_pod_name], target_label: pod }
+          - { source_labels: [__meta_kubernetes_pod_label_app], target_label: app }
+          - { source_labels: [__meta_kubernetes_pod_label_env], target_label: env }
+      - job_name: kubernetes-cadvisor
+        scheme: https
+        tls_config: { ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt }
+        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        kubernetes_sd_configs: [{ role: node }]
+        relabel_configs:
+          - target_label: __address__
+            replacement: kubernetes.default.svc:443
+          - source_labels: [__meta_kubernetes_node_name]
+            regex: (.+)
+            target_label: __metrics_path__
+            replacement: /api/v1/nodes/$1/proxy/metrics/cadvisor

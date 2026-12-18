@@ -1,0 +1,36 @@
+apiVersion: apiextensions.crossplane.io/v2
+kind: CompositeResourceDefinition
+metadata:
+  name: xobjectbuckets.platform.fkdevops.site
+spec:
+  group: platform.fkdevops.site
+  names:
+    kind: XObjectBucket
+    plural: xobjectbuckets
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      referenceable: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              required: [app, env, name]
+              properties:
+                app: { type: string }
+                env: { type: string, enum: [dev, test, prod] }
+                name:
+                  type: string
+                  description: Logical bucket name; physical bucket is <app>-<env>-<name>
+                secretName:
+                  type: string
+                  description: Optional Kubernetes Secret (same namespace) to receive access_key/secret_key
+                versioning: { type: boolean, default: false }
+            status:
+              type: object
+              properties:
+                bucket: { type: string }
+                endpoint: { type: string }

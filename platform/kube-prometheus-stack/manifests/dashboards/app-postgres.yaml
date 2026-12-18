@@ -1,0 +1,34 @@
+# PostgreSQL (CloudNativePG) dashboard for application databases – folder "Applications".
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dashboard-app-postgres
+  namespace: monitoring
+  labels:
+    grafana_dashboard: "1"
+  annotations:
+    grafana_folder: Applications
+data:
+  app-postgres.json: |
+    {
+      "title": "Application PostgreSQL",
+      "uid": "app-postgres",
+      "tags": ["applications", "postgresql"],
+      "schemaVersion": 39,
+      "templating": {"list": [
+        {"name": "app", "type": "query", "datasource": {"type": "prometheus"}, "query": "label_values(cnpg_collector_up, app)", "refresh": 2},
+        {"name": "env", "type": "query", "datasource": {"type": "prometheus"}, "query": "label_values(cnpg_collector_up{app=\"$app\"}, env)", "refresh": 2, "includeAll": true, "multi": true}
+      ]},
+      "panels": [
+        {"type": "stat", "title": "Instances up", "gridPos": {"x": 0, "y": 0, "w": 6, "h": 6},
+         "targets": [{"expr": "sum by (env) (cnpg_collector_up{app=\"$app\", env=~\"$env\"})", "legendFormat": "{{env}}"}]},
+        {"type": "timeseries", "title": "Connections", "gridPos": {"x": 6, "y": 0, "w": 9, "h": 6},
+         "targets": [{"expr": "sum by (env) (cnpg_backends_total{app=\"$app\", env=~\"$env\"})", "legendFormat": "{{env}}"}]},
+        {"type": "timeseries", "title": "Transactions/s", "gridPos": {"x": 15, "y": 0, "w": 9, "h": 6},
+         "targets": [{"expr": "sum by (env) (rate(cnpg_pg_stat_database_xact_commit{app=\"$app\", env=~\"$env\"}[5m]))", "legendFormat": "{{env}} commit"}]},
+        {"type": "timeseries", "title": "Database size (bytes)", "gridPos": {"x": 0, "y": 6, "w": 12, "h": 8},
+         "targets": [{"expr": "sum by (env, datname) (cnpg_pg_database_size_bytes{app=\"$app\", env=~\"$env\"})", "legendFormat": "{{env}}/{{datname}}"}]},
+        {"type": "timeseries", "title": "WAL archive status", "gridPos": {"x": 12, "y": 6, "w": 12, "h": 8},
+         "targets": [{"expr": "sum by (env) (cnpg_pg_stat_archiver_failed_count{app=\"$app\", env=~\"$env\"})", "legendFormat": "{{env}} failed"}]}
+      ]
+    }

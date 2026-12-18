@@ -1,0 +1,58 @@
+# Single external-dns for the whole platform – manages fkdevops.site static DNS on the MikroTik router.
+provider:
+  name: webhook
+  webhook:
+    image:
+      repository: ghcr.io/mirceanton/external-dns-provider-mikrotik
+      tag: v1.6.3
+    env:
+      - name: LOG_FORMAT
+        value: json
+      - name: MIKROTIK_BASEURL
+        value: vault:secret/data/platform/mikrotik#baseurl
+      - name: MIKROTIK_USERNAME
+        value: vault:secret/data/platform/mikrotik#username
+      - name: MIKROTIK_PASSWORD
+        value: vault:secret/data/platform/mikrotik#password
+      - name: MIKROTIK_SKIP_TLS_VERIFY
+        value: "true"
+      - name: MIKROTIK_DEFAULT_TTL
+        value: "300"
+    livenessProbe:
+      httpGet:
+        path: /healthz
+        port: http-webhook
+    readinessProbe:
+      httpGet:
+        path: /healthz
+        port: http-webhook
+
+serviceAccount:
+  name: external-dns
+
+# Bank-Vaults webhook resolves the vault:... values at Pod start using Kubernetes auth role external-dns.
+podAnnotations:
+  vault.security.banzaicloud.io/vault-addr: https://vault.vault:8200
+  vault.security.banzaicloud.io/vault-role: external-dns
+  vault.security.banzaicloud.io/vault-path: kubernetes
+  vault.security.banzaicloud.io/vault-tls-secret: vault-tls
+  vault.security.banzaicloud.io/vault-tls-secret-namespace: vault
+
+sources:
+  - ingress
+  - crd
+domainFilters:
+  - fkdevops.site
+policy: sync
+registry: txt
+txtOwnerId: k3s-hub
+txtPrefix: k8s-
+interval: 1m
+triggerLoopOnEvent: true
+extraArgs:
+  - --crd-source-apiversion=externaldns.k8s.io/v1alpha1
+  - --crd-source-kind=DNSEndpoint
+  - --ignore-ingress-tls-spec
+logFormat: json
+serviceMonitor:
+  enabled: true

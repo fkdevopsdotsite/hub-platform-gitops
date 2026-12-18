@@ -1,0 +1,56 @@
+api:
+  host: kargo.hub.fkdevops.site
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    annotations:
+      cert-manager.io/cluster-issuer: vault-pki
+      traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    tls:
+      enabled: true
+      selfSignedCert: false
+  # admin account disabled – everyone authenticates through Keycloak
+  adminAccount:
+    enabled: false
+  oidc:
+    enabled: true
+    issuerURL: https://keycloak.hub.fkdevops.site/realms/platform
+    clientID: kargo
+    cliClientID: kargo
+    additionalScopes: [groups]
+    # Keycloak group platform-admins -> kargo-admin ClusterRole
+    admins:
+      claims:
+        groups: [platform-admins]
+  argocd:
+    urls:
+      "": https://argocd.hub.fkdevops.site
+  serviceAccount:
+    name: kargo-api
+
+controller:
+  argocd:
+    integrationEnabled: true
+  # Promotion commits to DEV_* repos use the GitHub App stored in Vault (secret/platform/kargo-github-app)
+  serviceAccount:
+    name: kargo-controller
+
+webhooksServer:
+  tls:
+    selfSignedCert: false
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    annotations:
+      cert-manager.io/cluster-issuer: vault-pki
+      traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    hosts: [kargo-webhooks.hub.fkdevops.site]
+    tls:
+      enabled: true
+
+externalWebhooksServer:
+  enabled: true
+  host: kargo-webhooks.hub.fkdevops.site
+
+garbageCollector:
+  enabled: true

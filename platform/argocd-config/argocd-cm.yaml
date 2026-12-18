@@ -1,0 +1,26 @@
+# Merged into the chart-managed ConfigMap (ServerSideApply). Keycloak OIDC + resource tracking.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cm
+  labels:
+    app.kubernetes.io/part-of: argocd
+data:
+  url: https://argocd.hub.fkdevops.site
+  application.resourceTrackingMethod: annotation
+  oidc.config: |
+    name: Keycloak
+    issuer: https://keycloak.hub.fkdevops.site/realms/platform
+    clientID: argocd
+    clientSecret: $argocd-oidc:clientSecret
+    requestedScopes: [openid, profile, email, groups]
+  # Vault, Kargo and Crossplane CRs report health through status conditions
+  resource.customizations.health.vault.banzaicloud.com_Vault: |
+    hs = {}
+    if obj.status ~= nil and obj.status.conditions ~= nil then
+      for _, c in ipairs(obj.status.conditions) do
+        if c.type == "Ready" and c.status == "True" then hs.status = "Healthy"; hs.message = c.message; return hs end
+      end
+    end
+    hs.status = "Progressing"; hs.message = "Waiting for Vault"
+    return hs

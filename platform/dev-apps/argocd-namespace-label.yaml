@@ -1,0 +1,7 @@
+# argocd namespace must opt in to the Bank-Vaults webhook for github-app-argocd / OIDC secrets
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: argocd
+  labels:
+    vault.security.banzaicloud.io/mutate: enabled

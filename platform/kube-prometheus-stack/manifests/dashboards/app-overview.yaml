@@ -1,0 +1,36 @@
+# Application RED dashboard – folder "Applications". Variables app/env/cluster filter the metrics every
+# scaffolded service exposes (http_requests_total, http_request_duration_seconds_bucket).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dashboard-app-overview
+  namespace: monitoring
+  labels:
+    grafana_dashboard: "1"
+  annotations:
+    grafana_folder: Applications
+data:
+  app-overview.json: |
+    {
+      "title": "Application Overview",
+      "uid": "app-overview",
+      "tags": ["applications"],
+      "schemaVersion": 39,
+      "templating": {"list": [
+        {"name": "app", "type": "query", "datasource": {"type": "prometheus"}, "query": "label_values(http_requests_total, app)", "refresh": 2},
+        {"name": "env", "type": "query", "datasource": {"type": "prometheus"}, "query": "label_values(http_requests_total{app=\"$app\"}, env)", "refresh": 2, "includeAll": true, "multi": true},
+        {"name": "cluster", "type": "query", "datasource": {"type": "prometheus"}, "query": "label_values(http_requests_total{app=\"$app\"}, cluster)", "refresh": 2, "includeAll": true, "multi": true}
+      ]},
+      "panels": [
+        {"type": "timeseries", "title": "Request rate (rps)", "gridPos": {"x": 0, "y": 0, "w": 8, "h": 8},
+         "targets": [{"expr": "sum by (env) (rate(http_requests_total{app=\"$app\", env=~\"$env\", cluster=~\"$cluster\"}[5m]))", "legendFormat": "{{env}}"}]},
+        {"type": "timeseries", "title": "Error rate (5xx %)", "gridPos": {"x": 8, "y": 0, "w": 8, "h": 8},
+         "targets": [{"expr": "100 * sum by (env) (rate(http_requests_total{app=\"$app\", env=~\"$env\", cluster=~\"$cluster\", status=~\"5..\"}[5m])) / sum by (env) (rate(http_requests_total{app=\"$app\", env=~\"$env\", cluster=~\"$cluster\"}[5m]))", "legendFormat": "{{env}}"}]},
+        {"type": "timeseries", "title": "Latency p95 (s)", "gridPos": {"x": 16, "y": 0, "w": 8, "h": 8},
+         "targets": [{"expr": "histogram_quantile(0.95, sum by (le, env) (rate(http_request_duration_seconds_bucket{app=\"$app\", env=~\"$env\", cluster=~\"$cluster\"}[5m])))", "legendFormat": "{{env}}"}]},
+        {"type": "timeseries", "title": "Memory (bytes)", "gridPos": {"x": 0, "y": 8, "w": 12, "h": 8},
+         "targets": [{"expr": "sum by (env, pod) (container_memory_working_set_bytes{namespace=~\"$app-.*\", container!=\"\", cluster=~\"$cluster\"})", "legendFormat": "{{env}}/{{pod}}"}]},
+        {"type": "timeseries", "title": "CPU (cores)", "gridPos": {"x": 12, "y": 8, "w": 12, "h": 8},
+         "targets": [{"expr": "sum by (env, pod) (rate(container_cpu_usage_seconds_total{namespace=~\"$app-.*\", container!=\"\", cluster=~\"$cluster\"}[5m]))", "legendFormat": "{{env}}/{{pod}}"}]}
+      ]
+    }

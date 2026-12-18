@@ -1,0 +1,55 @@
+# One ArgoCD Application per DEV_* repo and environment: <app>-dev, <app>-test, <app>-prod.
+# Each syncs deploy/<env>/ (KubeVela OAM Application) to the Hub; KubeVela places workloads on the
+# cluster named in the Application label "cluster" (hub or a Spoke). Kargo updates image tags in Git.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: dev-apps
+spec:
+  goTemplate: true
+  goTemplateOptions: [missingkey=error]
+  generators:
+    - matrix:
+        generators:
+          - scmProvider:
+              github:
+                organization: fkdevopsdotsite
+                allBranches: false
+                appSecretName: github-app-argocd   # GitHub App credentials (Vault -> Secret via webhook)
+              filters:
+                - repositoryMatch: ^DEV_
+                  pathsExist: [deploy/dev/vela-app.yaml]
+          - list:
+              elements:
+                - { env: dev }
+                - { env: test }
+                - { env: prod }
+  template:
+    metadata:
+      # DEV_hello-node -> hello-node-dev
+      name: "{{ .repository | lower | trimPrefix \"dev_\" }}-{{ .env }}"
+      labels:
+        app: "{{ .repository | lower | trimPrefix \"dev_\" }}"
+        env: "{{ .env }}"
+      annotations:
+        # Kargo stage <-> ArgoCD Application mapping
+        kargo.akuity.io/authorized-stage: "{{ .repository | lower | trimPrefix \"dev_\" }}:{{ .env }}"
+    spec:
+      project: apps
+      source:
+        repoURL: "{{ .url }}"
+        targetRevision: "{{ .branch }}"
+        path: "deploy/{{ .env }}"
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "{{ .repository | lower | trimPrefix \"dev_\" }}-{{ .env }}"
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+      ignoreDifferences:
+        - group: core.oam.dev
+          kind: Application
+          jsonPointers: [/status]

@@ -1,0 +1,97 @@
+backstage:
+  image:
+    registry: ghcr.io
+    repository: fkdevopsdotsite/backstage
+    tag: latest          # built by backstage-software-templates/.github/workflows/build-backstage.yaml
+  serviceAccount:
+    create: true
+    name: backstage
+  podAnnotations:
+    vault.security.banzaicloud.io/vault-addr: https://vault.vault:8200
+    vault.security.banzaicloud.io/vault-role: oidc-clients
+    vault.security.banzaicloud.io/vault-path: kubernetes
+    vault.security.banzaicloud.io/vault-tls-secret: vault-tls
+    vault.security.banzaicloud.io/vault-tls-secret-namespace: vault
+  extraEnvVars:
+    - name: APP_CONFIG_app_baseUrl
+      value: https://backstage.hub.fkdevops.site
+    - name: APP_CONFIG_backend_baseUrl
+      value: https://backstage.hub.fkdevops.site
+    - name: AUTH_OIDC_CLIENT_ID
+      value: backstage
+    - name: AUTH_OIDC_CLIENT_SECRET
+      value: vault:secret/data/platform/oidc/backstage#client_secret
+    - name: AUTH_OIDC_METADATA_URL
+      value: https://keycloak.hub.fkdevops.site/realms/platform/.well-known/openid-configuration
+    - name: GITHUB_APP_ID
+      value: vault:secret/data/platform/oidc/backstage#github_app_id
+    - name: GITHUB_APP_PRIVATE_KEY
+      value: vault:secret/data/platform/oidc/backstage#github_app_private_key
+    - name: GRAFANA_URL
+      value: https://grafana.hub.fkdevops.site
+    # CloudNativePG generated credentials (Secret backstage-db-app, see manifests/database.yaml)
+    - name: POSTGRES_HOST
+      valueFrom: { secretKeyRef: { name: backstage-db-app, key: host } }
+    - name: POSTGRES_PORT
+      valueFrom: { secretKeyRef: { name: backstage-db-app, key: port } }
+    - name: POSTGRES_USER
+      valueFrom: { secretKeyRef: { name: backstage-db-app, key: username } }
+    - name: POSTGRES_PASSWORD
+      valueFrom: { secretKeyRef: { name: backstage-db-app, key: password } }
+  appConfig:
+    backend:
+      database:
+        client: pg
+        connection:
+          host: ${POSTGRES_HOST}
+          port: ${POSTGRES_PORT}
+          user: ${POSTGRES_USER}
+          password: ${POSTGRES_PASSWORD}
+    catalog:
+      locations:
+        - type: url
+          target: https://github.com/fkdevopsdotsite/backstage-software-templates/blob/main/catalog/all.yaml
+    integrations:
+      github:
+        - host: github.com
+          apps:
+            - appId: ${GITHUB_APP_ID}
+              privateKey: ${GITHUB_APP_PRIVATE_KEY}
+    auth:
+      environment: production
+      providers:
+        oidc:
+          production:
+            metadataUrl: ${AUTH_OIDC_METADATA_URL}
+            clientId: ${AUTH_OIDC_CLIENT_ID}
+            clientSecret: ${AUTH_OIDC_CLIENT_SECRET}
+            prompt: auto
+            signIn:
+              resolvers:
+                - resolver: preferredUsernameMatchingUserEntityName
+    grafana:
+      domain: ${GRAFANA_URL}
+      unifiedAlerting: true
+    kubernetes:
+      serviceLocatorMethod: { type: multiTenant }
+      clusterLocatorMethods:
+        - type: config
+          clusters:
+            - name: hub
+              url: https://kubernetes.default.svc
+              authProvider: serviceAccount
+              skipTLSVerify: false
+
+postgresql:
+  enabled: false   # CNPG cluster below
+
+ingress:
+  enabled: true
+  className: traefik
+  host: backstage.hub.fkdevops.site
+  annotations:
+    cert-manager.io/cluster-issuer: vault-pki
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+  tls:
+    enabled: true
+    secretName: backstage-tls

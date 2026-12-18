@@ -1,0 +1,72 @@
+# Baseline for every Spoke cluster registered by the XK3sCluster Composition (ArgoCD cluster secret
+# with label env=<dev|test|prod>). Matrix: clusters x components.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: spoke-baseline
+spec:
+  goTemplate: true
+  goTemplateOptions: [missingkey=error]
+  generators:
+    - matrix:
+        generators:
+          - clusters:
+              selector:
+                matchExpressions:
+                  - { key: env, operator: In, values: [dev, test, prod] }
+          - list:
+              elements:
+                - component: cloudnative-pg
+                  namespace: cnpg-system
+                  repoURL: https://cloudnative-pg.github.io/charts
+                  chart: cloudnative-pg
+                  version: 0.26.0
+                - component: mongodb-operator
+                  namespace: mongodb-system
+                  repoURL: https://mongodb.github.io/helm-charts
+                  chart: community-operator
+                  version: 0.13.0
+                - component: valkey-operator
+                  namespace: valkey-system
+                  repoURL: https://valkey.io/valkey-helm/
+                  chart: valkey-operator
+                  version: 0.10.1
+                - component: prometheus-agent
+                  namespace: monitoring
+                  repoURL: https://prometheus-community.github.io/helm-charts
+                  chart: prometheus
+                  version: 27.30.0
+  template:
+    metadata:
+      name: "spoke-{{ .name }}-{{ .component }}"
+      labels:
+        cluster: "{{ .name }}"
+        env: "{{ .metadata.labels.env }}"
+    spec:
+      project: platform
+      sources:
+        - repoURL: "{{ .repoURL }}"
+          chart: "{{ .chart }}"
+          targetRevision: "{{ .version }}"
+          helm:
+            releaseName: "{{ .component }}"
+            valueFiles:
+              - "$values/platform/spoke-baseline/values/{{ .component }}.yaml"
+            parameters:
+              # consumed by prometheus-agent values (external label cluster=<name>)
+              - name: server.global.external_labels.cluster
+                value: "{{ .name }}"
+              - name: server.global.external_labels.env
+                value: "{{ .metadata.labels.env }}"
+        - repoURL: https://github.com/fkdevopsdotsite/hub-platform-gitops.git
+          targetRevision: main
+          ref: values
+      destination:
+        name: "{{ .name }}"
+        namespace: "{{ .namespace }}"
+      syncPolicy:
+        automated: { prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true, ServerSideApply=true]
+        retry:
+          limit: 10
+          backoff: { duration: 30s, factor: 2, maxDuration: 5m }

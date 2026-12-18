@@ -1,0 +1,62 @@
+# Bucket on SeaweedFS via the S3 API. Per-bucket IAM users are not supported by SeaweedFS' S3 gateway
+# in the same way as AWS, so a dedicated identity is appended to the SeaweedFS identity config by the
+# platform (see seaweedfs/manifests) – credentials are generated here and stored in Vault.
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: objectbucket.seaweedfs
+spec:
+  compositeTypeRef:
+    apiVersion: platform.fkdevops.site/v1alpha1
+    kind: XObjectBucket
+  mode: Pipeline
+  pipeline:
+    - step: render
+      functionRef:
+        name: function-go-templating
+      input:
+        apiVersion: gotemplating.fn.crossplane.io/v1beta1
+        kind: GoTemplate
+        source: Inline
+        inline:
+          template: |
+            {{- $xr := .observed.composite.resource }}
+            {{- $bucket := printf "%s-%s-%s" $xr.spec.app $xr.spec.env $xr.spec.name }}
+            ---
+            apiVersion: s3.aws.upbound.io/v1beta1
+            kind: Bucket
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: bucket
+                crossplane.io/external-name: {{ $bucket }}
+            spec:
+              providerConfigRef:
+                name: seaweedfs
+              forProvider:
+                region: us-east-1
+            ---
+            # Access keys: random, generated once, stored in Vault under the app/env path
+            apiVersion: generic.vault.upbound.io/v1alpha1
+            kind: Endpoint
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: vault-credentials
+            spec:
+              providerConfigRef:
+                name: vault
+              forProvider:
+                path: secret/data/apps/{{ $xr.spec.app }}/{{ $xr.spec.env }}/s3-{{ $xr.spec.name }}
+                ignoreAbsentFields: true
+                dataJson: |
+                  {"data": {"bucket": "{{ $bucket }}", "endpoint": "https://s3.hub.fkdevops.site",
+                            "access_key": "{{ $bucket }}", "secret_key": "{{ randAlphaNum 40 }}"}}
+                disableRead: false
+            ---
+            apiVersion: platform.fkdevops.site/v1alpha1
+            kind: XObjectBucket
+            status:
+              bucket: {{ $bucket }}
+              endpoint: https://s3.hub.fkdevops.site
+    - step: ready
+      functionRef:
+        name: function-auto-ready

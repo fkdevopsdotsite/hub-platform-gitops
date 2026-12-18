@@ -1,0 +1,4 @@
+# Postgres for Keycloak and Backstage. Credentials are generated per Cluster by the operator.
+replicaCount: 1
+monitoring:
+  podMonitorEnabled: true

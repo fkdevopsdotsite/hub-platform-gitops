@@ -1,0 +1,8 @@
+# Distributes the Vault PKI CA (Bundle "platform-ca") to all namespaces.
+# Trust namespace = vault so the Bundle can read Secret vault-tls created by the Bank-Vaults operator.
+app:
+  trust:
+    namespace: vault
+secretTargets:
+  enabled: true
+  authorizedSecretsAll: true

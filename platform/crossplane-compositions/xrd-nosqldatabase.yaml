@@ -1,0 +1,33 @@
+apiVersion: apiextensions.crossplane.io/v2
+kind: CompositeResourceDefinition
+metadata:
+  name: xnosqldatabases.platform.fkdevops.site
+spec:
+  group: platform.fkdevops.site
+  names:
+    kind: XNoSQLDatabase
+    plural: xnosqldatabases
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      referenceable: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              required: [app, env, engine]
+              properties:
+                app: { type: string }
+                env: { type: string, enum: [dev, test, prod] }
+                cluster: { type: string }
+                engine: { type: string, enum: [mongodb, valkey] }
+                size: { type: string, enum: [small, medium, large], default: small }
+                version: { type: string }
+            status:
+              type: object
+              properties:
+                host: { type: string }
+                vaultPath: { type: string }

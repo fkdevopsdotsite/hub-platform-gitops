@@ -1,0 +1,11 @@
+crds:
+  enabled: true
+  keep: true
+replicaCount: 1
+# Allow the Vault ClusterIssuer to use cert-manager's own ServiceAccount token
+serviceAccount:
+  name: cert-manager
+prometheus:
+  enabled: true
+  servicemonitor:
+    enabled: true

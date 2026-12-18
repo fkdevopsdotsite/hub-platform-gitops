@@ -1,0 +1,33 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: apps
+  namespace: argocd
+spec:
+  description: Developer applications (DEV_* repositories)
+  sourceRepos:
+    - https://github.com/fkdevopsdotsite/DEV_*
+  destinations:
+    - server: "*"
+      namespace: "*-dev"
+    - server: "*"
+      namespace: "*-test"
+    - server: "*"
+      namespace: "*-prod"
+  # Apps may only create OAM Applications, platform infra claims and namespaces;
+  # everything else is rendered by KubeVela / Crossplane
+  clusterResourceWhitelist:
+    - { group: "", kind: Namespace }
+  namespaceResourceWhitelist:
+    - { group: core.oam.dev, kind: Application }
+    - { group: platform.fkdevops.site, kind: XPostgresDatabase }
+    - { group: platform.fkdevops.site, kind: XObjectBucket }
+    - { group: platform.fkdevops.site, kind: XNoSQLDatabase }
+  roles:
+    - name: developers
+      policies:
+        - p, proj:apps:developers, applications, get, apps/*, allow
+        - p, proj:apps:developers, applications, sync, apps/*, allow
+      groups:
+        - dev-team-alpha
+        - dev-team-beta
